@@ -1,0 +1,156 @@
+import React, { useState } from 'react';
+import { useNavigate, Link } from 'react-router-dom';
+import authService from '../services/authService';
+import { useToast } from '../hooks/useToast';
+import { Sparkles, Mail, Key, ArrowLeft, Clipboard, ArrowRight } from 'lucide-react';
+
+const ForgotPassword = () => {
+  const [email, setEmail] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [devToken, setDevToken] = useState(null);
+  
+  const { addToast } = useToast();
+  const navigate = useNavigate();
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!email) {
+      addToast('Please enter your email', 'warning');
+      return;
+    }
+
+    setIsSubmitting(true);
+    setDevToken(null);
+    try {
+      const res = await authService.forgotPassword(email);
+      addToast(res.message, 'success');
+      
+      // Check if dev info with reset token was returned
+      if (res.dev_info && res.dev_info.reset_token) {
+        setDevToken(res.dev_info.reset_token);
+        addToast('Reset token intercepted (Development Mode)', 'info');
+      }
+    } catch (err) {
+      const errorMsg = err.response?.data?.detail || err.message || 'Action failed';
+      addToast(errorMsg, 'error');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const copyToken = () => {
+    if (devToken) {
+      navigator.clipboard.writeText(devToken);
+      addToast('Token copied to clipboard!', 'success');
+    }
+  };
+
+  return (
+    <div className="min-h-screen w-screen bg-dark-bg flex items-center justify-center relative overflow-hidden bg-grid-pattern px-4">
+      {/* Background blobs */}
+      <div className="absolute top-1/4 left-1/4 -translate-x-1/2 -translate-y-1/2 w-[35rem] h-[35rem] bg-brand-purple/10 rounded-full blur-[120px] pointer-events-none animate-pulse-slow"></div>
+      <div className="absolute bottom-1/4 right-1/4 translate-x-1/2 translate-y-1/2 w-[30rem] h-[30rem] bg-brand-pink/10 rounded-full blur-[100px] pointer-events-none animate-pulse-slow"></div>
+
+      {/* Card Wrapper */}
+      <div className="w-full max-w-md rounded-2xl glass-panel shadow-2xl border border-dark-border/60 p-8 relative z-10 hover:border-brand-purple/20 transition-all duration-300">
+        
+        {/* Header */}
+        <div className="flex flex-col items-center mb-8">
+          <div className="p-3 rounded-2xl bg-gradient-to-tr from-brand-purple to-brand-pink text-white shadow-lg shadow-brand-purple/20 mb-4">
+            <Key className="w-6 h-6" />
+          </div>
+          <h2 className="text-2xl font-bold tracking-tight text-white m-0">Reset Password</h2>
+          <p className="text-sm text-gray-400 mt-2 text-center font-normal leading-relaxed">
+            Enter your email address and we'll generate a reset token for you.
+          </p>
+        </div>
+
+        {/* Form */}
+        {!devToken ? (
+          <form onSubmit={handleSubmit} className="space-y-6">
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-gray-400 uppercase tracking-wider block">
+                Email Address
+              </label>
+              <div className="relative">
+                <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-gray-500">
+                  <Mail className="w-4 h-4" />
+                </span>
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  className="w-full pl-10 pr-4 py-2.5 bg-dark-bg border border-dark-border hover:border-gray-700 focus:border-brand-purple focus:outline-none rounded-xl text-sm text-white placeholder-gray-500 transition-all duration-300"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={isSubmitting}
+              className="w-full glow-btn flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-sm font-semibold text-white bg-gradient-to-r from-brand-purple to-brand-pink hover:opacity-90 disabled:opacity-50 transition-all duration-300 shadow-lg shadow-brand-purple/20 cursor-pointer"
+            >
+              {isSubmitting ? (
+                <div className="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent"></div>
+              ) : (
+                'Request Reset Token'
+              )}
+            </button>
+          </form>
+        ) : (
+          <div className="space-y-6 animate-[fade-in_0.2s_ease-out]">
+            <div className="p-4 rounded-xl border border-brand-purple/20 bg-brand-purple/5 space-y-3">
+              <span className="text-xs font-bold text-brand-purple uppercase tracking-wider block">
+                DEVELOPMENT INTERCEPT
+              </span>
+              <p className="text-xs text-gray-300 leading-relaxed">
+                A password reset token has been generated by the backend server:
+              </p>
+              
+              <div className="flex items-center gap-2 bg-dark-bg border border-dark-border p-2.5 rounded-lg">
+                <code className="text-xs text-white truncate flex-1 font-mono">{devToken}</code>
+                <button
+                  onClick={copyToken}
+                  className="p-1.5 rounded hover:bg-white/5 text-gray-400 hover:text-white transition-colors"
+                  title="Copy Token"
+                >
+                  <Clipboard className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <button
+              onClick={() => navigate(`/reset-password?token=${encodeURIComponent(devToken)}`)}
+              className="w-full glow-btn flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-sm font-semibold text-white bg-gradient-to-r from-brand-purple to-brand-pink hover:opacity-90 transition-all duration-300 shadow-lg shadow-brand-purple/20 cursor-pointer animate-pulse"
+            >
+              Proceed to Reset Password
+              <ArrowRight className="w-4 h-4" />
+            </button>
+            
+            <button
+              onClick={() => setDevToken(null)}
+              className="w-full py-2.5 px-4 rounded-xl text-xs font-medium text-gray-400 hover:text-white hover:bg-white/5 border border-dark-border transition-all duration-200"
+            >
+              Request another token
+            </button>
+          </div>
+        )}
+
+        {/* Redirect */}
+        <div className="mt-8 text-center border-t border-dark-border/40 pt-6">
+          <Link
+            to="/login"
+            className="text-gray-400 hover:text-white text-sm font-medium inline-flex items-center gap-1.5 transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Back to Sign In
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default ForgotPassword;
