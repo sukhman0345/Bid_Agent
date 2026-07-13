@@ -3,7 +3,7 @@ import uuid
 from typing import List, Dict, Any, Optional
 from qdrant_client import QdrantClient
 from qdrant_client.models import PointStruct, Distance, VectorParams, Filter, FieldCondition, MatchValue, MatchAny
-from app.rag.config import QDRANT_URL, QDRANT_API_KEY, QDRANT_COLLECTION_NAME, EMBEDDING_DIMENSION
+from app.rag.config import QDRANT_URL, QDRANT_API_KEY, QDRANT_COLLECTION_NAME, EMBEDDING_DIMENSION, QDRANT_TIMEOUT
 
 logger = logging.getLogger("rag_qdrant")
 
@@ -16,8 +16,8 @@ def get_qdrant_client() -> QdrantClient:
     """
     global _qdrant_client
     if _qdrant_client is None:
-        logger.info(f"Initializing Qdrant client with URL: {QDRANT_URL}")
-        _qdrant_client = QdrantClient(url=QDRANT_URL, api_key=QDRANT_API_KEY)
+        logger.info(f"Initializing Qdrant client with URL: {QDRANT_URL} (timeout={QDRANT_TIMEOUT}s)")
+        _qdrant_client = QdrantClient(url=QDRANT_URL, api_key=QDRANT_API_KEY, timeout=QDRANT_TIMEOUT)
     return _qdrant_client
 
 

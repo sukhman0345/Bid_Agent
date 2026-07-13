@@ -32,6 +32,31 @@ const promptService = {
     const response = await api.get('/settings/ai/models');
     return response.data; // SupportedModelsResponse
   },
+
+  getAIProviderConfigs: async () => {
+    const response = await api.get('/settings/ai-providers');
+    return response.data;
+  },
+
+  createAIProviderConfig: async (payload) => {
+    const response = await api.post('/settings/ai-providers', payload);
+    return response.data;
+  },
+
+  updateAIProviderConfig: async (id, payload) => {
+    const response = await api.put(`/settings/ai-providers/${id}`, payload);
+    return response.data;
+  },
+
+  deleteAIProviderConfig: async (id) => {
+    const response = await api.delete(`/settings/ai-providers/${id}`);
+    return response.data;
+  },
+
+  activateAIProviderConfig: async (id) => {
+    const response = await api.patch(`/settings/ai-providers/${id}/activate`);
+    return response.data;
+  },
 };
 
 export default promptService;

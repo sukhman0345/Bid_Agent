@@ -111,20 +111,49 @@ async def update_prompt_templates_service(payload: List[PromptTemplateBulkUpdate
 
 # --- AI Config Management Services ---
 
+def mask_settings_api_keys(settings: dict) -> dict:
+    """Masks provider API keys in old settings serialization format for API safety."""
+    import copy
+    masked = copy.deepcopy(settings)
+    providers = masked.get("providers", {})
+    for provider, config in providers.items():
+        key = config.get("api_key")
+        if key:
+            if len(key) <= 8:
+                config["api_key"] = "********"
+            else:
+                config["api_key"] = f"{key[:4]}...{key[-4:]}"
+    return masked
+
+
 async def get_ai_settings_service() -> Dict[str, Any]:
     """
-    Retrieve the current active AI provider configuration settings.
+    Retrieve the current active AI provider configuration settings (for compatibility).
     """
     try:
         settings = await get_settings_db()
         if not settings:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="AI Settings configuration document not found."
-            )
-        return settings
-    except HTTPException as he:
-        raise he
+            settings = {
+                "active_system_prompt_type": "system",
+                "active_user_prompt_type": "professional",
+                "providers": {}
+            }
+        
+        # Merge active config from ai_provider_configs
+        from app.database.mongodb import db
+        col = db["ai_provider_configs"]
+        active = await col.find_one({"is_active": True})
+        if not active:
+            active = await col.find_one({})
+            
+        if active:
+            settings["active_provider"] = active.get("provider_name", "Groq").lower()
+            settings["active_model"] = active.get("model_id", "llama-3.3-70b-versatile")
+        else:
+            settings["active_provider"] = "groq"
+            settings["active_model"] = "llama-3.3-70b-versatile"
+            
+        return mask_settings_api_keys(settings)
     except Exception as e:
         logger.error(f"Failed to fetch AI configuration settings: {e}", exc_info=True)
         raise HTTPException(
@@ -135,50 +164,52 @@ async def get_ai_settings_service() -> Dict[str, Any]:
 
 async def update_ai_settings_service(payload: UpdateAISettingsRequest) -> Dict[str, Any]:
     """
-    Validates and changes the active AI provider, active model, and config parameters.
+    Validates and changes the active prompt types or parameters, updating active status in provider configs.
     """
     try:
-        # Load current state for validation
         current_settings = await get_settings_db()
         current_templates = await get_all_templates_db()
         active_status = {t["type"]: t["is_active"] for t in current_templates}
 
-        active_provider = current_settings.get("active_provider", "groq") if current_settings else "groq"
-        active_model = current_settings.get("active_model", "llama-3.3-70b-versatile") if current_settings else "llama-3.3-70b-versatile"
         active_system = current_settings.get("active_system_prompt_type", "system") if current_settings else "system"
         active_user = current_settings.get("active_user_prompt_type", "professional") if current_settings else "professional"
 
-        # 1. Validate active provider
-        if payload.active_provider is not None:
-            proposed_provider = payload.active_provider.strip().lower()
-            if proposed_provider not in SUPPORTED_PROVIDERS:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"AI Provider '{proposed_provider}' is not supported. Supported: {SUPPORTED_PROVIDERS}"
-                )
-            active_provider = proposed_provider
+        # 1. Sync provider / model changes with new ai_provider_configs collection if provided
+        from app.database.mongodb import db
+        col = db["ai_provider_configs"]
+        
+        if payload.active_provider is not None or payload.active_model is not None:
+            # Resolve target active provider & model
+            active_prov_name = payload.active_provider if payload.active_provider else "Groq"
+            active_mod_id = payload.active_model
+            
+            # Find the configuration matching this provider and model, and activate it
+            query = {"provider_name": {"$regex": f"^{active_prov_name}$", "$options": "i"}}
+            if active_mod_id:
+                query["model_id"] = active_mod_id
+                
+            match = await col.find_one(query)
+            if match:
+                await col.update_many({}, {"$set": {"is_active": False}})
+                await col.update_one({"_id": match["_id"]}, {"$set": {"is_active": True}})
+            else:
+                # If no config is found but a model_id is given, we can create one dynamically
+                if active_mod_id:
+                    from datetime import datetime, timezone
+                    now = datetime.now(timezone.utc)
+                    await col.update_many({}, {"$set": {"is_active": False}})
+                    await col.insert_one({
+                        "provider_name": active_prov_name.capitalize(),
+                        "model_name": active_mod_id,
+                        "model_id": active_mod_id,
+                        "api_key": "",
+                        "is_active": True,
+                        "is_custom": True,
+                        "created_at": now,
+                        "updated_at": now
+                    })
 
-        # 2. Validate model
-        if payload.active_model is not None:
-            proposed_model = payload.active_model.strip()
-            valid_models = PROVIDER_MODELS.get(active_provider, [])
-            if proposed_model not in valid_models:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=(
-                        f"Model '{proposed_model}' is not valid for provider '{active_provider}'. "
-                        f"Supported models: {valid_models}"
-                    )
-                )
-            active_model = proposed_model
-        else:
-            # If changing provider without changing model, verify the current model is compatible
-            # with the new active provider. If not, auto-fallback to first compatible model!
-            valid_models = PROVIDER_MODELS.get(active_provider, [])
-            if active_model not in valid_models and valid_models:
-                active_model = valid_models[0]
-
-        # 3. Validate active prompt template settings
+        # 2. Validate active prompt template settings
         if payload.active_system_prompt_type is not None:
             active_system = payload.active_system_prompt_type.strip().lower()
             if active_system not in active_status or not active_status[active_system]:
@@ -195,10 +226,8 @@ async def update_ai_settings_service(payload: UpdateAISettingsRequest) -> Dict[s
                     detail=f"Active user prompt template '{active_user}' is missing or inactive."
                 )
 
-        # 4. Save updates
+        # 3. Save updates
         update_fields = {
-            "active_provider": active_provider,
-            "active_model": active_model,
             "active_system_prompt_type": active_system,
             "active_user_prompt_type": active_user,
         }
@@ -213,7 +242,23 @@ async def update_ai_settings_service(payload: UpdateAISettingsRequest) -> Dict[s
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail="Failed to update AI settings in the database."
             )
-        return updated
+            
+        # Merge updated active fields for response
+        active = await col.find_one({"is_active": True})
+        if active:
+            updated["active_provider"] = active.get("provider_name", "Groq").lower()
+            updated["active_model"] = active.get("model_id", "llama-3.3-70b-versatile")
+            
+        return mask_settings_api_keys(updated)
+
+    except HTTPException as he:
+        raise he
+    except Exception as e:
+        logger.error(f"Failed to update AI configuration: {e}", exc_info=True)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An error occurred while updating the AI settings."
+        )
 
     except HTTPException as he:
         raise he
@@ -229,16 +274,63 @@ async def update_ai_settings_service(payload: UpdateAISettingsRequest) -> Dict[s
 
 async def get_supported_providers_service() -> Dict[str, List[str]]:
     """
-    Retrieve all supported AI provider names.
+    Retrieve all supported AI provider names from the database dynamically.
     """
-    return {"providers": SUPPORTED_PROVIDERS}
+    try:
+        from app.database.mongodb import db
+        collection = db["ai_provider_configs"]
+        cursor = collection.find()
+        docs = await cursor.to_list(length=200)
+        
+        providers = set()
+        for doc in docs:
+            prov = doc.get("provider_name")
+            if prov:
+                providers.add(prov.lower())
+        
+        # Ensure default providers are present in the lowercase set
+        default_providers = ["groq", "openai", "gemini", "deepseek", "anthropic"]
+        for dp in default_providers:
+            providers.add(dp)
+            
+        return {"providers": sorted(list(providers))}
+    except Exception:
+        return {"providers": SUPPORTED_PROVIDERS}
 
 
 async def get_supported_models_service() -> Dict[str, Dict[str, List[str]]]:
     """
-    Retrieve all supported models grouped by provider.
+    Retrieve all supported models grouped by provider from the database.
     """
-    return {"models": PROVIDER_MODELS}
+    try:
+        from app.database.mongodb import db
+        collection = db["ai_provider_configs"]
+        cursor = collection.find()
+        docs = await cursor.to_list(length=200)
+        
+        models_by_provider = {}
+        for doc in docs:
+            provider = doc.get("provider_name", "").lower()
+            if not provider:
+                continue
+            model_id = doc.get("model_id")
+            if provider not in models_by_provider:
+                models_by_provider[provider] = []
+            if model_id not in models_by_provider[provider]:
+                models_by_provider[provider].append(model_id)
+                
+        # Ensure popular pre-populated entries are initialized if they aren't in DB yet
+        for p, default_m in PROVIDER_MODELS.items():
+            if p not in models_by_provider:
+                models_by_provider[p] = default_m
+            else:
+                for dm in default_m:
+                    if dm not in models_by_provider[p]:
+                        models_by_provider[p].append(dm)
+                        
+        return {"models": models_by_provider}
+    except Exception:
+        return {"models": PROVIDER_MODELS}
 
 
 # --- Generation hooks ---
@@ -285,3 +377,115 @@ async def get_active_prompts(custom_tone: Optional[str] = None) -> tuple[str, st
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to load prompt templates dynamically from the database."
         )
+
+
+# --- AI Provider Configuration Services ---
+
+async def get_provider_configs_service() -> List[Dict[str, Any]]:
+    """Retrieves all provider/model configurations from the database."""
+    from app.prompt_engine.db import get_provider_configs_db
+    try:
+        return await get_provider_configs_db()
+    except Exception as e:
+        logger.error(f"Failed to retrieve provider configs: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An error occurred while fetching provider configurations."
+        )
+
+
+async def create_provider_config_service(payload) -> Dict[str, Any]:
+    """Validates and creates a new provider/model configuration."""
+    from app.prompt_engine.db import create_provider_config_db
+    try:
+        data = payload.model_dump()
+        # Encrypt the API key if provided
+        if data.get("api_key"):
+            from app.utils.encryption import encrypt_api_key
+            data["api_key"] = encrypt_api_key(data["api_key"])
+            
+        return await create_provider_config_db(data)
+    except Exception as e:
+        logger.error(f"Failed to create provider config: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An error occurred while creating the provider configuration."
+        )
+
+
+async def update_provider_config_service(config_id: str, payload) -> Dict[str, Any]:
+    """Validates and updates an existing provider/model configuration."""
+    from app.prompt_engine.db import get_provider_config_db, update_provider_config_db
+    # Verify existence
+    existing = await get_provider_config_db(config_id)
+    if not existing:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Provider configuration with ID '{config_id}' not found."
+        )
+        
+    try:
+        data = payload.model_dump(exclude_unset=True)
+        updated = await update_provider_config_db(config_id, data)
+        if not updated:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Failed to update provider configuration."
+            )
+        return updated
+    except HTTPException as he:
+        raise he
+    except Exception as e:
+        logger.error(f"Failed to update provider config: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An error occurred while updating the provider configuration."
+        )
+
+
+async def delete_provider_config_service(config_id: str) -> bool:
+    """Deletes an existing provider/model configuration."""
+    from app.prompt_engine.db import get_provider_config_db, delete_provider_config_db
+    existing = await get_provider_config_db(config_id)
+    if not existing:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Provider configuration with ID '{config_id}' not found."
+        )
+    try:
+        return await delete_provider_config_db(config_id)
+    except Exception as e:
+        logger.error(f"Failed to delete provider config: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An error occurred while deleting the provider configuration."
+        )
+
+
+async def activate_provider_config_service(config_id: str) -> Dict[str, Any]:
+    """Sets a specific configuration as active and deactivates all others."""
+    from app.prompt_engine.db import get_provider_config_db, activate_provider_config_db
+    existing = await get_provider_config_db(config_id)
+    if not existing:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Provider configuration with ID '{config_id}' not found."
+        )
+    try:
+        success = await activate_provider_config_db(config_id)
+        if not success:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Failed to activate provider configuration."
+            )
+        # Fetch the updated doc
+        return await get_provider_config_db(config_id)
+    except HTTPException as he:
+        raise he
+    except Exception as e:
+        logger.error(f"Failed to activate provider config: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="An error occurred while activating the provider configuration."
+        )
+

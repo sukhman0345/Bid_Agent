@@ -105,3 +105,31 @@ async def generate_cover_letter(
     """
     return await generate_cover_letter_service(request.lead_text, request.top_k, request.tone)
 
+
+from pydantic import BaseModel
+
+class ActiveAIModelResponse(BaseModel):
+    provider_name: str
+    model_name: str
+
+@rag_router.get("/active-model", response_model=ActiveAIModelResponse)
+async def get_active_ai_model():
+    """
+    Retrieves the currently active AI provider and model names.
+    Accessible to all authenticated users (Admin and Team).
+    """
+    from app.database.mongodb import db
+    col = db["ai_provider_configs"]
+    active = await col.find_one({"is_active": True})
+    if not active:
+        active = await col.find_one({})
+    if not active:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No AI provider configuration is configured in the database."
+        )
+    return {
+        "provider_name": active.get("provider_name", "Unknown"),
+        "model_name": active.get("model_name", "Unknown")
+    }
+

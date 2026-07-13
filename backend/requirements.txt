@@ -16,3 +16,4 @@ pydantic-settings
 PyMuPDF
 python-docx
 scikit-learn
+cryptography

@@ -5,27 +5,28 @@ SETTINGS_COLLECTION = "ai_settings"  # Updated to ai_settings as requested
 SETTINGS_DOCUMENT_ID = "ai_configuration"
 
 # Supported AI Providers and Models
-SUPPORTED_PROVIDERS = ["groq", "openai", "gemini"]
+SUPPORTED_PROVIDERS = ["groq", "openai", "gemini", "deepseek"]
 
 PROVIDER_MODELS = {
     "groq": [
         "llama-3.3-70b-versatile",
         "llama-3.1-8b-instant",
-        "openai/gpt-oss-120b",
-        "deepseek-r1-distill-llama-70b",
-        "qwen/qwen3-32b"
+        "deepseek-r1-distill-llama-70b"
     ],
     "openai": [
-        "GPT-5",
-        "GPT-5 Mini",
-        "GPT-5 Nano",
-        "GPT-4.1",
-        "GPT-4.1 Mini"
+        "gpt-4o",
+        "gpt-4o-mini",
+        "gpt-4-turbo",
+        "gpt-3.5-turbo"
     ],
     "gemini": [
-        "Gemini 2.5 Pro",
-        "Gemini 2.5 Flash",
-        "Gemini 2.5 Flash Lite"
+        "gemini-1.5-pro",
+        "gemini-1.5-flash",
+        "gemini-2.0-flash-exp"
+    ],
+    "deepseek": [
+        "deepseek-chat",
+        "deepseek-reasoner"
     ]
 }
 
@@ -34,19 +35,19 @@ API_MODEL_MAPPING = {
     # Groq models
     "llama-3.3-70b-versatile": "llama-3.3-70b-versatile",
     "llama-3.1-8b-instant": "llama-3.1-8b-instant",
-    "openai/gpt-oss-120b": "openai/gpt-oss-120b",
     "deepseek-r1-distill-llama-70b": "deepseek-r1-distill-llama-70b",
-    "qwen/qwen3-32b": "qwen/qwen3-32b",
-    # OpenAI models (mapped to standard models for validation/functional tests)
-    "GPT-5": "gpt-4o",
-    "GPT-5 Mini": "gpt-4o-mini",
-    "GPT-5 Nano": "gpt-4o-mini",
-    "GPT-4.1": "gpt-4-turbo",
-    "GPT-4.1 Mini": "gpt-4o-mini",
+    # OpenAI models
+    "gpt-4o": "gpt-4o",
+    "gpt-4o-mini": "gpt-4o-mini",
+    "gpt-4-turbo": "gpt-4-turbo",
+    "gpt-3.5-turbo": "gpt-3.5-turbo",
     # Gemini models
-    "Gemini 2.5 Pro": "gemini-1.5-pro",
-    "Gemini 2.5 Flash": "gemini-1.5-flash",
-    "Gemini 2.5 Flash Lite": "gemini-1.5-flash",
+    "gemini-1.5-pro": "gemini-1.5-pro",
+    "gemini-1.5-flash": "gemini-1.5-flash",
+    "gemini-2.0-flash-exp": "gemini-2.0-flash-exp",
+    # Deepseek models
+    "deepseek-chat": "deepseek-chat",
+    "deepseek-reasoner": "deepseek-reasoner"
 }
 
 # Initially supported prompt types

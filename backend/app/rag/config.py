@@ -7,6 +7,7 @@ load_dotenv()
 # Qdrant configuration
 QDRANT_URL = os.getenv("QDRANT_URL")
 QDRANT_API_KEY = os.getenv("QDRANT_API_KEY")
+QDRANT_TIMEOUT = int(os.getenv("QDRANT_TIMEOUT", "60"))
 
 # Check that Qdrant credentials are provided
 if not QDRANT_URL:
@@ -23,7 +24,5 @@ QDRANT_COLLECTION_NAME = os.getenv("QDRANT_COLLECTION_NAME", "historical_project
 # Database collections names
 MONGODB_BATCHES_COLLECTION = "batches"
 
-# Groq API configuration
-GROQ_API_KEY = os.getenv("GROQ_API_KEY")
-GROQ_MODEL = os.getenv("GROQ_MODEL")
+# Groq API configuration removed (now dynamically managed from DB)
 

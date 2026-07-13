@@ -198,3 +198,146 @@ async def update_settings_db(update_fields: dict) -> Optional[dict]:
     if updated_doc:
         return serialize_settings(updated_doc)
     return None
+
+
+def serialize_provider_config(doc: dict) -> dict:
+    """Helper to convert MongoDB provider config document to a serializable dict (masked API key)."""
+    # Mask API key if set
+    key = doc.get("api_key")
+    masked_key = ""
+    if key:
+        from app.utils.encryption import decrypt_api_key
+        try:
+            raw_key = decrypt_api_key(key)
+            if raw_key:
+                if len(raw_key) <= 8:
+                    masked_key = "********"
+                else:
+                    masked_key = f"{raw_key[:4]}...{raw_key[-4:]}"
+        except Exception:
+            masked_key = "********"
+
+    return {
+        "id": str(doc["_id"]),
+        "provider_name": doc.get("provider_name"),
+        "model_name": doc.get("model_name"),
+        "model_id": doc.get("model_id"),
+        "api_key": masked_key,
+        "base_url": doc.get("base_url"),
+        "temperature": doc.get("temperature", 0.7),
+        "max_tokens": doc.get("max_tokens", 2048),
+        "timeout": doc.get("timeout", 30.0),
+        "is_active": doc.get("is_active", False),
+        "is_custom": doc.get("is_custom", False),
+        "created_at": doc.get("created_at"),
+        "updated_at": doc.get("updated_at")
+    }
+
+
+async def get_provider_configs_db() -> list[dict]:
+    """Fetches all configurations from ai_provider_configs collection."""
+    col = db["ai_provider_configs"]
+    cursor = col.find()
+    docs = await cursor.to_list(length=100)
+    return [serialize_provider_config(doc) for doc in docs]
+
+
+async def get_provider_config_db(config_id: str) -> Optional[dict]:
+    """Fetches a single configuration from ai_provider_configs collection."""
+    col = db["ai_provider_configs"]
+    try:
+        doc = await col.find_one({"_id": ObjectId(config_id)})
+        if doc:
+            return serialize_provider_config(doc)
+    except Exception:
+        pass
+    return None
+
+
+async def create_provider_config_db(data: dict) -> dict:
+    """Inserts a new configuration into ai_provider_configs collection."""
+    col = db["ai_provider_configs"]
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc)
+    
+    doc = {
+        **data,
+        "is_custom": True,
+        "created_at": now,
+        "updated_at": now
+    }
+    
+    # If this is active, deactivate others
+    if doc.get("is_active"):
+        await col.update_many({}, {"$set": {"is_active": False}})
+        
+    result = await col.insert_one(doc)
+    doc["_id"] = result.inserted_id
+    return serialize_provider_config(doc)
+
+
+async def update_provider_config_db(config_id: str, data: dict) -> Optional[dict]:
+    """Updates an existing configuration in ai_provider_configs collection."""
+    col = db["ai_provider_configs"]
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc)
+    
+    # Handle api_key encryption if updating api_key
+    if "api_key" in data:
+        api_key = data["api_key"]
+        if api_key and ("*" in api_key or "..." in api_key):
+            # Masked key sent by UI, skip updating api_key field
+            data.pop("api_key")
+        elif api_key is not None:
+            from app.utils.encryption import encrypt_api_key
+            data["api_key"] = encrypt_api_key(api_key)
+            
+    data["updated_at"] = now
+    
+    # If is_active is true, deactivate others
+    if data.get("is_active"):
+        await col.update_many({}, {"$set": {"is_active": False}})
+        
+    try:
+        updated_doc = await col.find_one_and_update(
+            {"_id": ObjectId(config_id)},
+            {"$set": data},
+            return_document=True
+        )
+        if updated_doc:
+            return serialize_provider_config(updated_doc)
+    except Exception:
+        pass
+    return None
+
+
+async def delete_provider_config_db(config_id: str) -> bool:
+    """Permanently deletes a configuration from ai_provider_configs collection."""
+    col = db["ai_provider_configs"]
+    try:
+        # Check if the document being deleted is active
+        doc = await col.find_one({"_id": ObjectId(config_id)})
+        if doc and doc.get("is_active"):
+            # Set another default model as active if we delete active one
+            first_fallback = await col.find_one({"_id": {"$ne": ObjectId(config_id)}})
+            if first_fallback:
+                await col.update_one({"_id": first_fallback["_id"]}, {"$set": {"is_active": True}})
+                
+        result = await col.delete_one({"_id": ObjectId(config_id)})
+        return result.deleted_count > 0
+    except Exception:
+        return False
+
+
+async def activate_provider_config_db(config_id: str) -> bool:
+    """Marks one configuration as active and deactivates all others."""
+    col = db["ai_provider_configs"]
+    try:
+        # Deactivate all
+        await col.update_many({}, {"$set": {"is_active": False}})
+        # Activate the selected one
+        res = await col.update_one({"_id": ObjectId(config_id)}, {"$set": {"is_active": True}})
+        return res.modified_count > 0 or res.matched_count > 0
+    except Exception:
+        return False
+

@@ -29,8 +29,10 @@ class ProviderSettings(BaseModel):
     Model representing configuration settings specific to an AI provider.
     """
     temperature: float = Field(0.7, ge=0.0, le=2.0, description="Sampling temperature for output variation")
-    max_tokens: int = Field(2048, ge=1, le=8192, description="Maximum tokens permitted in completion")
+    max_tokens: int = Field(2048, ge=1, le=16384, description="Maximum tokens permitted in completion")
     timeout: float = Field(30.0, ge=1.0, le=120.0, description="API client timeout limit in seconds")
+    api_key: Optional[str] = Field(None, description="API Key for the provider")
+    models: Optional[list[str]] = Field(None, description="Available models for the provider")
 
 
 class AISettingsModel(BaseModel):
@@ -43,12 +45,13 @@ class AISettingsModel(BaseModel):
     active_system_prompt_type: str = Field("system", description="The type identifier for the active system prompt")
     active_user_prompt_type: str = Field("professional", description="The type identifier for the default active user prompt")
     
-    # Provider-specific configurations (without storing API keys)
+    # Provider-specific configurations
     providers: Dict[str, ProviderSettings] = Field(
         default={
             "groq": ProviderSettings(),
             "openai": ProviderSettings(),
-            "gemini": ProviderSettings()
+            "gemini": ProviderSettings(),
+            "deepseek": ProviderSettings()
         },
         description="Configuration parameter mappings for individual supported providers"
     )

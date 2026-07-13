@@ -22,6 +22,14 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[*] WARNING: Could not seed prompt templates on startup: {e}")
         print("[*] Please ensure MongoDB is running and available.")
+        
+    # Run AI provider configurations seeding on startup
+    try:
+        from app.database.mongodb import seed_ai_provider_configs
+        await seed_ai_provider_configs()
+    except Exception as e:
+        print(f"[*] WARNING: Could not seed AI provider configurations on startup: {e}")
+        print("[*] Please ensure MongoDB is running and available.")
     
     # Initialize Qdrant collection on startup
     try:
